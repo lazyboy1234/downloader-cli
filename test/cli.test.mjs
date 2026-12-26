@@ -418,4 +418,28 @@ describe('downloader-cli end to end', () => {
     // No stray partial files are left next to the result.
     assert.deepEqual(await readdir(dir), [path.basename(resumed.path)]);
   });
+  
+test('list --ndjson streams one JSON record per line and rejects --json --ndjson', async () => {
+const empty = await runCli(['list', '--ndjson'], { home });
+assert.equal(empty.code, 0, empty.stderr);
+assert.equal(empty.stdout.trim(), '');
+
+const downloaded = await runJson(
+['download', `${base}/fast.bin`, '--dir', dir, '--json'],
+{ home },
+);
+assertJob(downloaded, 'download before ndjson list');
+
+const res = await runCli(['list', '--ndjson'], { home });
+assert.equal(res.code, 0, res.stderr);
+const lines = res.stdout.trim().split('\n');
+assert.equal(lines.length, 1);
+const record = JSON.parse(lines[0]);
+assertJob(record, 'list --ndjson');
+assert.equal(record.id, downloaded.id);
+
+const conflict = await runCli(['list', '--json', '--ndjson'], { home });
+assert.equal(conflict.code, 1);
+assert.match(conflict.stderr, /Use either --json or --ndjson/);
+});
 });
