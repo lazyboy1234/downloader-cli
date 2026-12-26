@@ -31,6 +31,7 @@ const help = `downloader-cli ${version}   Search, download and inspect media
   -b, --background           Start a detached job and return its ID
       --dry-run              Preview the selected result without downloading
       --json                 Emit a single JSON value for an agent or script
+      --ndjson               Emit one JSON record per line (NDJSON)
   -h, --help                 Show help
   -v, --version              Print version
 
@@ -53,6 +54,7 @@ const flags = {
   background: bool('b'),
   'dry-run': bool(),
   json: bool(),
+  ndjson: bool(),
   help: bool('h'),
   version: bool('v'),
 };
@@ -73,6 +75,14 @@ function summary(j) {
   return [j.id, j.status + pct, sanitize(j.path || j.title, 1000), j.error].filter(Boolean).join('   ');
 }
 function emit(value, text) {
+  if (ndjson) {
+    if (Array.isArray(value)) {
+      for (const item of value) console.log(JSON.stringify(item));
+      } else {
+      console.log(JSON.stringify(value));
+    }
+    return;
+  }
   console.log(json ? JSON.stringify(value) : text);
 }
 function displayMatch(r) {
@@ -91,6 +101,7 @@ async function main() {
     values: o,
     positionals: [command, ...args],
   } = parseArgs({ options: flags, allowPositionals: true });
+  if (o.json && o.ndjson) throw new Error('Use either --json or --ndjson');
   if (o.version) return emit({ version }, version);
   if (!command || o.help || command === 'help') return emit({ help }, help);
   const input = args.join(' ').trim();
@@ -196,7 +207,7 @@ async function main() {
       throw new Error('Install aria2 for movie and magnet downloads');
     id = createJob(source, dir, o.name);
   }
-  const interactive = !json && !o.background && process.stderr.isTTY;
+  const interactive = !json && !ndjson && !o.background && process.stderr.isTTY;
   if (interactive) process.stderr.write('Job ' + id + '   Ctrl+C to pause\n');
   const onUpdate = interactive
     ? (job) =>
@@ -210,8 +221,9 @@ async function main() {
   if (!o.background && job.status !== 'completed') process.exitCode = 2;
 }
 const json = process.argv.slice(2).includes('--json');
+const ndjson = process.argv.slice(2).includes('--ndjson');
 main().catch((err) => {
   const error = safeError(err);
-  console.error(json ? JSON.stringify({ error }) : 'downloader-cli: ' + error);
+  console.error(json || ndjson ? JSON.stringify({ error }) : 'downloader-cli: ' + error);
   process.exitCode = 1;
 });
