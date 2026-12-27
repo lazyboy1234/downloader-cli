@@ -7,7 +7,7 @@ import { searchMovies, sanitize, parseQuery, normTitle } from './search.mjs';
 import { parseDownloadUrl, validateName, validateSha256 } from './http.mjs';
 import { infoHash } from './torrent.mjs';
 import { available, inspect } from './media.mjs';
-import { createJob, status, list, run, pauseJob, forget, safeError } from './jobs.mjs';
+import { createJob, status, list, run, pauseJob, forget, prune, safeError } from './jobs.mjs';
 
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
 const help = `downloader-cli ${version}   Search, download and inspect media
@@ -20,6 +20,7 @@ const help = `downloader-cli ${version}   Search, download and inspect media
   status ID                  See current progress and output path
   pause ID / resume ID       Keep partial files between runs
   forget ID                  Remove an inactive record, keep its files
+  prune [--dry-run]          Remove completed and failed records, keep their files
   inspect FILE               Read duration and streams with ffprobe
   doctor                     Check installed tools
 
@@ -30,7 +31,7 @@ const help = `downloader-cli ${version}   Search, download and inspect media
   -n, --name FILE            Name a direct HTTP download
   -b, --background           Start a detached job and return its ID
       --sha256 HEX           Verify a direct HTTP download against this SHA-256 digest
-      --dry-run              Preview the selected result without downloading
+      --dry-run              Preview a download or the records prune would remove
       --json                 Emit a single JSON value for an agent or script
       --ndjson               Emit one JSON record per line (NDJSON)
   -h, --help                 Show help
@@ -131,6 +132,13 @@ async function main() {
         '\nInspect    ' +
         (report.ffprobe ? 'ready' : 'install FFmpeg'),
     );
+  }
+  if (command === 'prune') {
+    if (args.length || Object.keys(o).some((key) => !['json', 'ndjson', 'dry-run'].includes(key)))
+      throw new Error('Usage: downloader-cli prune [--dry-run] [--json | --ndjson]');
+    const ids = prune({ dryRun: o['dry-run'] });
+    const action = o['dry-run'] ? 'Would remove' : 'Removed';
+    return emit(ids, ids.map((id) => action + ' job record ' + id).join('\n') || 'No records to prune.');
   }
   if (command === 'list') {
     const jobs = list();

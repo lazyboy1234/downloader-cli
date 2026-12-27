@@ -179,6 +179,37 @@ export async function pauseJob(id) {
   }
   throw new Error('Pause still pending. Check status for ' + id);
 }
+export function prune({ dryRun = false } = {}) {
+  const ids = [];
+  const finished = (job) => job.status === 'completed' || job.status === 'failed';
+  for (const job of list()) {
+    if (!finished(job)) continue;
+    const { id } = job;
+    const lock = file(id, 'lock');
+    if (dryRun) {
+      if (!existsSync(lock)) ids.push(id);
+      continue;
+    }
+    // A failed job can be resumed between listing and removal. Take the same
+    // lock as the worker and check its current status before unlinking it.
+    try {
+      writeFileSync(lock, process.pid + ' ' + Date.now(), { flag: 'wx', mode: 0o600 });
+    } catch (err) {
+      if (err.code === 'EEXIST') continue;
+      throw err;
+    }
+    try {
+      if (existsSync(file(id)) && finished(status(id))) {
+        rmSync(file(id));
+        ids.push(id);
+      }
+    } finally {
+      rmSync(lock, { force: true });
+    }
+  }
+  return ids;
+}
+
 export function forget(id) {
   const job = status(id);
   if (job.status === 'running') throw new Error('Pause the job before removing it');

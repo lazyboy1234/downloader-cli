@@ -15,7 +15,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -260,6 +260,32 @@ afterEach(async () => {
 // ---------- tests ----------
 
 describe('downloader-cli end to end', () => {
+  test('prune previews and removes only finished records, keeping downloaded files', async () => {
+    const job = await runJson(['download', `${base}/fast.bin`, '--dir', dir, '--json'], { home });
+    const states = ['failed', 'paused', 'queued', 'running', 'interrupted', 'completed'];
+    const ids = states.map((_, i) => String(i).padStart(12, '0'));
+    for (const [i, status] of states.entries()) {
+      const record = { ...job, id: ids[i], status, pid: process.pid };
+      await writeFile(path.join(home, ids[i] + '.json'), JSON.stringify(record));
+    }
+    // A worker can still hold its lock just after writing the final status.
+    await writeFile(path.join(home, ids[5] + '.lock'), String(process.pid));
+    const before = await readdir(home);
+    const expected = [job.id, ids[0]].sort();
+    assert.deepEqual((await runJson(['prune', '--dry-run', '--json'], { home })).sort(), expected);
+    assert.match((await runCli(['prune', '--dry-run'], { home })).stdout, /Would remove/);
+    assert.equal((await runCli(['prune', job.id], { home })).code, 1);
+    assert.deepEqual(await readdir(home), before);
+
+    const result = await runCli(['prune', '--ndjson'], { home });
+    assert.equal(result.code, 0);
+    assert.deepEqual(result.stdout.trim().split('\n').map((line) => JSON.parse(line)).sort(), expected);
+    const remaining = await runJson(['list', '--json'], { home });
+    assert.deepEqual(remaining.map((j) => j.id).sort(), ids.slice(1));
+    assert.deepEqual(await readFile(job.path), FAST_BODY);
+    assert.deepEqual(await runJson(['prune', '--json'], { home }), []);
+  });
+
   test('download --json saves the file in the foreground and reports one completed job', async () => {
     const url = `${base}/fast.bin`;
     const job = await runJson(['download', url, '--dir', dir, '--json'], { home });

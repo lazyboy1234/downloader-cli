@@ -84,7 +84,10 @@ downloader-cli status JOB_ID
 downloader-cli pause JOB_ID
 downloader-cli resume JOB_ID --background
 downloader-cli forget JOB_ID
+downloader-cli prune --dry-run
 ```
+
+Preview completed and failed job records with `prune --dry-run`. Run `prune` to remove those records and keep their files. Failed jobs lose their resume information. Use `--json` for an array of job IDs or `--ndjson` for one ID per line.
 
 Replace the example URL and `JOB_ID` with your own. Press Ctrl+C during a foreground transfer to pause it. HTTP resume uses a server validator and byte ranges. If a safe resume is unavailable, the transfer restarts. Existing files are preserved. `forget` removes only the inactive job record. Add `--sha256 HEX` to a direct HTTP download to verify the finished file against an expected SHA-256 digest; the completed job then includes `sha256` in its `--json` output, and a mismatch fails with exit code 1.
 
