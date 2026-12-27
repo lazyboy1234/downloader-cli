@@ -144,7 +144,7 @@ export async function run(id, { onUpdate, background } = {}) {
     const options = { dir: job.dir, name: job.name, sha256: job.sha256, signal: controller.signal, onProgress };
     const result = job.hash
       ? await downloadTorrent(job.hash, options)
-      : await downloadHttp(job.url, options);
+      : await downloadHttp(job.url, { ...options, retries: job.retries, timeoutMs: job.timeoutMs });
     Object.assign(job, result, { received: result.bytes, total: result.bytes, status: 'completed' });
     delete job.url;
   } catch (err) {

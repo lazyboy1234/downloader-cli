@@ -79,6 +79,7 @@ Successful commands emit one JSON value on stdout. Errors return exit code 1 and
 ```sh
 downloader-cli download https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf --name sample.pdf --dir ./media
 downloader-cli download "https://example.org/large.mp4" --background --json
+downloader-cli get "https://example.org/file.bin" --retries 0 --timeout 5
 downloader-cli list
 downloader-cli status JOB_ID
 downloader-cli pause JOB_ID
@@ -87,6 +88,11 @@ downloader-cli forget JOB_ID
 ```
 
 Replace the example URL and `JOB_ID` with your own. Press Ctrl+C during a foreground transfer to pause it. HTTP resume uses a server validator and byte ranges. If a safe resume is unavailable, the transfer restarts. Existing files are preserved. `forget` removes only the inactive job record. Add `--sha256 HEX` to a direct HTTP download to verify the finished file against an expected SHA-256 digest; the completed job then includes `sha256` in its `--json` output, and a mismatch fails with exit code 1.
+
+For direct HTTP and HTTPS links, `download`, `get` and `add` accept `--retries N` (0 to 10, default 3)
+and `--timeout SEC` (1 to 300 seconds, default 30). Use whole numbers. Zero retries stops at the first
+failure. The timeout measures inactivity, not the total transfer time. Background jobs and `resume`
+reuse the settings saved when the job was created.
 
 ### Storage and network behavior
 

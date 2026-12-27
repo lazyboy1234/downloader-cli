@@ -30,6 +30,8 @@ const help = `downloader-cli ${version}   Search, download and inspect media
   -n, --name FILE            Name a direct HTTP download
   -b, --background           Start a detached job and return its ID
       --sha256 HEX           Verify a direct HTTP download against this SHA-256 digest
+      --retries N            Direct HTTP retries, 0 to 10 (default 3)
+      --timeout SEC          Direct HTTP inactivity timeout, 1 to 300 seconds (default 30)
       --dry-run              Preview the selected result without downloading
       --json                 Emit a single JSON value for an agent or script
       --ndjson               Emit one JSON record per line (NDJSON)
@@ -54,6 +56,8 @@ const flags = {
   top: bool(),
   background: bool('b'),
   sha256: { type: 'string' },
+  retries: { type: 'string' },
+  timeout: { type: 'string' },
   'dry-run': bool(),
   json: bool(),
   ndjson: bool(),
@@ -66,6 +70,12 @@ function number(raw, def) {
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error('Choose a number from 1 to 50');
   return n;
+}
+function httpInteger(flag, raw, min, max) {
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || value < min || value > max)
+    throw new Error(`${flag} must be an integer from ${min} to ${max}`);
+  return value;
 }
 function size(n) {
   if (!n) return '0 B';
@@ -107,6 +117,9 @@ async function main() {
   if (o.version) return emit({ version }, version);
   if (!command || o.help || command === 'help') return emit({ help }, help);
   const input = args.join(' ').trim();
+  const directHttp = ['download', 'get', 'add'].includes(command) && /^https?:/i.test(input);
+  if (!directHttp && (o.retries !== undefined || o.timeout !== undefined))
+    throw new Error('--retries and --timeout are only available for direct HTTP downloads');
   if (
     args.length > 1 &&
     (command === 'inspect' || args.some((arg) => /^(https?:|magnet:|[a-f0-9]{40}$)/i.test(arg)))
@@ -167,13 +180,15 @@ async function main() {
     id = input;
   } else {
     let source;
-    if (command !== 'search' && /^https?:/i.test(input)) {
+    if (directHttp) {
       const url = parseDownloadUrl(input);
       if (o.name !== undefined) o.name = validateName(o.name);
       source = {
         url: url.href,
         title: sanitize(o.name || url.pathname.split('/').pop() || url.hostname),
       };
+      if (o.retries !== undefined) source.retries = httpInteger('--retries', o.retries, 0, 10);
+      if (o.timeout !== undefined) source.timeoutMs = httpInteger('--timeout', o.timeout, 1, 300) * 1000;
     } else if (command !== 'search' && /^(magnet:|[a-f0-9]{40}$)/i.test(input)) {
       const hash = infoHash(input);
       source = { hash, title: 'Magnet ' + hash.slice(0, 12) };
