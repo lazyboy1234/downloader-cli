@@ -131,6 +131,11 @@ before(async () => {
     if (pathname === '/fast.bin') return serve(req, res, FAST_BODY, FAST_ETAG, { slow: false });
     if (pathname === '/slow.bin') return serve(req, res, SLOW_BODY, SLOW_ETAG, { slow: true });
     requests.push({ url: req.url, range: null, ifRange: null, sent: 0, finished: true, aborted: false });
+    if (pathname === '/stall') return;
+    if (pathname === '/unavailable') {
+      res.writeHead(503);
+      return res.end();
+    }
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('not found');
   });
@@ -304,6 +309,65 @@ describe('downloader-cli end to end', () => {
     await assert.rejects(stat(path.join(dir, 'missing.bin')), { code: 'ENOENT' });
   });
 
+  test('get accepts the upper HTTP limits and saves the timeout in milliseconds', async () => {
+    const job = await runJson(
+      ['get', `${base}/fast.bin`, '--dir', dir, '--retries', '10', '--timeout', '300', '--json'],
+      { home },
+    );
+    assert.equal(job.status, 'completed');
+    assert.equal(job.retries, 10);
+    assert.equal(job.timeoutMs, 300_000);
+  });
+
+  test('zero retries stops at the first transient response, including on resume', async () => {
+    const failed = await runCli(
+      ['download', `${base}/unavailable`, '--dir', dir, '--retries', '0', '--timeout', '1', '--json'],
+      { home },
+    );
+    assert.equal(failed.code, 1);
+    assert.match(JSON.parse(failed.stderr).error, /503/);
+    assert.equal(requests.length, 1);
+    const [job] = await runJson(['list', '--json'], { home });
+    assert.equal(job.retries, 0);
+    assert.equal(job.timeoutMs, 1000);
+    const resumed = await runCli(['resume', job.id, '--json'], { home });
+    assert.equal(resumed.code, 1);
+    assert.match(JSON.parse(resumed.stderr).error, /503/);
+    assert.equal(requests.length, 2);
+  });
+
+  test('the HTTP timeout is applied to a stalled request in seconds', async () => {
+    const result = await runCli(
+      ['get', `${base}/stall`, '--dir', dir, '--timeout', '1', '--retries', '0', '--json'],
+      { home, timeoutMs: 5000 },
+    );
+    assert.equal(result.code, 1);
+    assert.match(JSON.parse(result.stderr).error, /No data received for 1000 ms/);
+    assert.equal(requests.length, 1);
+  });
+
+  test('invalid HTTP options fail before creating a job or contacting a server', async () => {
+    for (const [option, value] of [
+      ['--retries', '-1'], ['--retries', '11'], ['--retries', '1.5'], ['--retries', ''],
+      ['--timeout', '0'], ['--timeout', '301'], ['--timeout', '2e1'], ['--timeout', 'abc'],
+    ]) {
+      const result = await runCli(['download', `${base}/fast.bin`, '--dir', dir, `${option}=${value}`, '--json'], { home });
+      assert.equal(result.code, 1);
+      assert.equal(result.stdout, '');
+      const message = JSON.parse(result.stderr).error;
+      assert.ok(message.includes(option));
+      assert.match(message, /integer/);
+    }
+    for (const flag of ['--timeout', '--retries']) {
+      const result = await runCli(['add', 'a'.repeat(40), flag, '1', '--dry-run', '--json'], { home });
+      assert.equal(result.code, 1);
+      assert.equal(result.stdout, '');
+      assert.match(JSON.parse(result.stderr).error, /direct HTTP/);
+    }
+    assert.deepEqual(await runJson(['list', '--json'], { home }), []);
+    assert.equal(requests.length, 0);
+  });
+
   test('download --sha256 verifies the file and reports sha256 in --json', async () => {
     const digest = sha256(FAST_BODY);
     const job = await runJson(
@@ -330,12 +394,14 @@ describe('downloader-cli end to end', () => {
 
     // 1. Background add returns before the download is done.
     const started = Date.now();
-    const added = await runJson(['add', url, '--dir', dir, '--background', '--json'], {
+    const added = await runJson(['add', url, '--dir', dir, '--background', '--retries', '2', '--timeout', '5', '--json'], {
       home,
       timeoutMs: 10_000,
     });
     const addMs = Date.now() - started;
     assertJob(added, 'add --background');
+    assert.equal(added.retries, 2);
+    assert.equal(added.timeoutMs, 5000);
     assert.notEqual(added.status, 'completed', 'background add must return before completion');
     const fullTrickleMs = ((SLOW_BODY.length - SLOW_HEAD_START) / SLOW_CHUNK) * SLOW_CHUNK_DELAY_MS;
     assert.ok(addMs < fullTrickleMs, `add --background took ${addMs} ms, as long as the whole download`);
@@ -399,6 +465,8 @@ describe('downloader-cli end to end', () => {
     // 4. Resume runs in the foreground to completion.
     const resumed = await runJson(['resume', id, '--json'], { home });
     assertJob(resumed, 'resume');
+    assert.equal(resumed.retries, 2);
+    assert.equal(resumed.timeoutMs, 5000);
     assert.equal(resumed.id, id);
     assert.equal(resumed.status, 'completed');
     assert.equal(resumed.bytes, SLOW_BODY.length);
