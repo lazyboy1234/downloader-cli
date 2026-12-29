@@ -95,6 +95,14 @@ Replace the example URL and `JOB_ID` with your own. Press Ctrl+C during a foregr
 - Movie search uses the YTS catalog with a fallback endpoint. Its coverage, reported seed counts and peer availability vary. A successful search does not guarantee a transfer.
 - Magnets use a 40-character hexadecimal BTIH with DHT peer discovery. The CLI ignores extra magnet parameters, including trackers and web seeds. BitTorrent shares data with peers while downloading. Seeding stops on completion.
 
+## Shell completion
+
+```sh
+downloader-cli completion bash > ~/.local/share/bash-completion/completions/downloader-cli
+downloader-cli completion zsh > ~/.zfunc/_downloader-cli   # with ~/.zfunc on fpath
+downloader-cli completion fish > ~/.config/fish/completions/downloader-cli.fish
+```
+
 ## Development
 
 ```sh

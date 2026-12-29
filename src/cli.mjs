@@ -8,6 +8,7 @@ import { parseDownloadUrl, validateName, validateSha256 } from './http.mjs';
 import { infoHash } from './torrent.mjs';
 import { available, inspect } from './media.mjs';
 import { createJob, status, list, run, pauseJob, forget, safeError } from './jobs.mjs';
+import { completionScript, SHELLS } from './completion.mjs';
 
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
 const help = `downloader-cli ${version}   Search, download and inspect media
@@ -22,6 +23,7 @@ const help = `downloader-cli ${version}   Search, download and inspect media
   forget ID                  Remove an inactive record, keep its files
   inspect FILE               Read duration and streams with ffprobe
   doctor                     Check installed tools
+  completion bash|zsh|fish   Print a shell completion script
 
   -q, --quality 1080p        Filter by 480p, 720p, 1080p, 2160p or 4K
   -y, --year 1968            Match a release year
@@ -112,6 +114,11 @@ async function main() {
     (command === 'inspect' || args.some((arg) => /^(https?:|magnet:|[a-f0-9]{40}$)/i.test(arg)))
   ) {
     throw new Error('Pass only one URL, file, magnet or result ID at a time');
+  }
+  if (command === 'completion') {
+    if (args.length !== 1) throw new Error(`Use: downloader-cli completion <${SHELLS.join('|')}>`);
+    const script = completionScript(args[0]);
+    return emit({ shell: args[0], script }, script.trimEnd());
   }
   if (command === 'doctor') {
     const report = {
